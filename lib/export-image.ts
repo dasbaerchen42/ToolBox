@@ -19,6 +19,7 @@ import {
   type ExportedImage,
 } from "@/lib/download";
 import { maskHtml, parseMaskTerms } from "./export-mask";
+import { applyPaper, backPage, makeGhost } from "./export-paper";
 import { splitDecoratedLines } from "./export-split-lines";
 
 // 這三個原本住在這裡,影像工作檯也要用,搬去 lib/download 後從這裡轉出,
@@ -344,6 +345,10 @@ export async function exportContentToImages({
 }: ExportImageOptions): Promise<ExportedImage[]> {
   const { stage, page, viewport, shift, content, background, padding, layout, footer } = buildStage(html, title, width, preferences);
 
+  // 紙質背景:先截成透明底,背面的字、底色、紙紋再用 canvas 疊(lib/export-paper)
+  const paper = preferences.exportPaper ?? "none";
+  if (paper !== "none") page.style.background = "transparent";
+
   /**
    * 截一張。height 給了才是「在區塊內硬切」:只截 start 起的那一段。
    * 一般的一頁不設高度,讓 html2canvas 照它複製出來那份文件實際排出來的高度截——
@@ -356,7 +361,7 @@ export async function exportContentToImages({
     const { default: html2canvas } = await import("html2canvas-pro");
     return html2canvas(page, {
       scale: EXPORT_IMAGE_SCALE,
-      backgroundColor: background,
+      backgroundColor: paper === "none" ? background : null,
       useCORS: true,
       logging: false,
       width,
@@ -389,6 +394,7 @@ export async function exportContentToImages({
     if (els.length === 0) {
       footer?.set(1, 1);
       const canvas = await capture(0, null);
+      if (paper !== "none") applyPaper(canvas, background, layout, null);
       return [{ name: `${sanitizeFileName(fileTitle)}.png`, blob: await toBlob(canvas) }];
     }
 
@@ -414,21 +420,43 @@ export async function exportContentToImages({
       if (paginate === "manual") throw new ExportPageTooLongError(index + 1, Math.round(height), maxHeight);
       return planSlices(height, maxHeight, lineGaps(content));
     });
-    const total = plans.reduce((sum, plan) => sum + (plan?.length ?? 1), 0);
+    const shots = ranges.flatMap((range, index) => (plans[index] ?? [null]).map((slice) => ({ range, slice })));
+    const total = shots.length;
 
     const images: ExportedImage[] = [];
-    const shoot = async (start: number, height: number | null) => {
-      footer?.set(images.length + 1, total);
-      const canvas = await capture(start, height);
+    const shoot = (index: number) => {
+      const { range, slice } = shots[index];
+      showOnly(range);
+      footer?.set(index + 1, total);
+      return slice ? capture(...slice) : capture(0, null);
+    };
+    const finish = async (canvas: HTMLCanvasElement) => {
       images.push({ name: "", blob: await toBlob(canvas) });
+      // 手機的 canvas 記憶體很小,用完馬上還
+      canvas.width = 0;
       onProgress?.(images.length, total);
     };
 
-    for (const [index, range] of ranges.entries()) {
-      showOnly(range);
-      const plan = plans[index];
-      if (!plan) await shoot(0, null);
-      else for (const [start, height] of plan) await shoot(start, height);
+    if (paper === "ghost") {
+      // 兩張一組互為背面,一次截兩張;最後落單的一張透出前一張,所以背面多留一組
+      const ghosts = new Map<number, HTMLCanvasElement>();
+      for (let first = 0; first < total; first += 2) {
+        ghosts.delete(first - 3);
+        ghosts.delete(first - 4);
+        const pair = [await shoot(first)];
+        if (first + 1 < total) pair.push(await shoot(first + 1));
+        pair.forEach((canvas, i) => ghosts.set(first + i, makeGhost(canvas, layout)));
+        for (const [i, canvas] of pair.entries()) {
+          applyPaper(canvas, background, layout, ghosts.get(backPage(first + i, total)) ?? null);
+          await finish(canvas);
+        }
+      }
+    } else {
+      for (let index = 0; index < total; index += 1) {
+        const canvas = await shoot(index);
+        if (paper === "grain") applyPaper(canvas, background, layout, null);
+        await finish(canvas);
+      }
     }
 
     // 檔名等全部產生完才編號,中途硬切多出來的張數才數得對

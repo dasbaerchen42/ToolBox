@@ -7,8 +7,9 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { EditorThemeConfig } from "@/lib/theme";
 import { fontWeightFor, getFontFamily } from "@/lib/editor-font";
-import type { ExportLayout, PageSize } from "@/lib/export-layout";
-import type { FontFamilyName } from "@/lib/preferences";
+import { EXPORT_IMAGE_SCALE, type ExportLayout, type PageSize } from "@/lib/export-layout";
+import { backPage, GHOST_BLUR, GHOST_OPACITY, ghostPlacement, PAPER_TILE, paperTileUrl } from "@/lib/export-paper";
+import type { ExportPaper, FontFamilyName } from "@/lib/preferences";
 
 const GUTTER_LEFT = 30;
 const GUTTER_RIGHT = 4;
@@ -30,6 +31,9 @@ type SheetProps = {
   total: number;
   /** 圖片配色:自選配色的整組顏色變數(跟網站時是空的) */
   palette: { vars?: Record<string, string> };
+  paper: ExportPaper;
+  /** 背面那一頁的內容(只有要透字時才有) */
+  backHtml: string | null;
   signature: string;
   pageNumbers: boolean;
   layout: ExportLayout;
@@ -47,6 +51,8 @@ function PageSheet({
   number,
   total,
   palette,
+  paper,
+  backHtml,
   signature,
   pageNumbers,
   layout,
@@ -63,6 +69,23 @@ function PageSheet({
   const html = page.items.map((item) => item.html).join("");
   // 同一個物件才不會每次重畫都重設 innerHTML(會把下面加上去的狀態洗掉)
   const markup = useMemo(() => ({ __html: html }), [html]);
+
+  const backMarkup = useMemo(() => (backHtml === null ? null : { __html: backHtml }), [backHtml]);
+  const ghost = ghostPlacement(layout, height);
+  const ghostFade = `linear-gradient(to bottom, #000 ${ghost.fadeStart}px, transparent ${ghost.fadeEnd}px)`;
+  // 紙、背面的字、正面的字都用同一套排版,背面的換行才會跟那一頁一樣
+  const typeStyle = {
+    ...palette.vars,
+    color: "var(--ink-primary)",
+    fontFamily: getFontFamily(fontFamily),
+    fontWeight: fontWeightFor(fontFamily),
+    fontSize: layout.fontSize,
+    lineHeight: layout.lineHeight,
+    letterSpacing: layout.letterSpacing,
+    // 跟轉圖一樣不擠壓相鄰的全形標點
+    ["textSpacingTrim" as string]: "space-all",
+  };
+  const layerStyle = { width: layout.width, height, transform: `scale(${scale})`, transformOrigin: "0 0" };
 
   // 每一段加上狀態(沒選的縮成一行淡淡的),每張的第一段不留上外距、最後一段不留下外距——跟轉圖一樣
   useLayoutEffect(() => {
@@ -98,6 +121,29 @@ function PageSheet({
 
   return (
     <div className="relative" style={{ height: height * scale, marginLeft: GUTTER_LEFT, marginRight: GUTTER_RIGHT }}>
+      {paper !== "none" && (
+        <div
+          aria-hidden
+          inert
+          data-html2canvas-ignore=""
+          className="absolute left-0 top-0 overflow-hidden rounded-[24px]"
+          style={{ ...typeStyle, ...layerStyle, background: "var(--paper-bg)" }}
+        >
+          {backMarkup && (
+            <div className="absolute inset-0" style={{ opacity: GHOST_OPACITY, maskImage: ghostFade, WebkitMaskImage: ghostFade }}>
+              <div
+                className={contentClass}
+                style={{
+                  padding: layout.padding,
+                  transform: `translateY(${ghost.offset}px) scaleX(-1)`,
+                  filter: `blur(${GHOST_BLUR}px)`,
+                }}
+                dangerouslySetInnerHTML={backMarkup}
+              />
+            </div>
+          )}
+        </div>
+      )}
       <div
         ref={innerRef}
         className={`${contentClass} export-sheet absolute left-0 top-0 rounded-[24px] shadow-md`}
@@ -108,18 +154,10 @@ function PageSheet({
           padding: `${layout.padding}px ${layout.padding}px ${layout.paddingBottom}px`,
           transform: `scale(${scale})`,
           transformOrigin: "0 0",
-          ...palette.vars,
-          background: "var(--paper-bg)",
-          color: "var(--ink-primary)",
+          ...typeStyle,
+          background: paper === "none" ? "var(--paper-bg)" : "transparent",
           // 用 outline 不用 border:border 會吃掉內容寬度,換行就跟圖片不一樣了
           outline: `${1 / scale}px solid var(--border-light)`,
-          fontFamily: getFontFamily(fontFamily),
-          fontWeight: fontWeightFor(fontFamily),
-          fontSize: layout.fontSize,
-          lineHeight: layout.lineHeight,
-          letterSpacing: layout.letterSpacing,
-          // 跟轉圖一樣不擠壓相鄰的全形標點
-          ["textSpacingTrim" as string]: "space-all",
           ["--sheet-scale" as string]: scale,
         }}
         onClick={(e) => {
@@ -157,6 +195,20 @@ function PageSheet({
         </div>
       )}
 
+      {/* 紙紋蓋在字上面,字也會有一點斑駁(跟轉圖的疊法一樣) */}
+      {paper !== "none" && (
+        <div
+          aria-hidden
+          data-html2canvas-ignore=""
+          className="pointer-events-none absolute left-0 top-0 rounded-[24px]"
+          style={{
+            ...layerStyle,
+            backgroundImage: `url(${paperTileUrl()})`,
+            backgroundSize: PAPER_TILE / EXPORT_IMAGE_SCALE,
+          }}
+        />
+      )}
+
       {page.items.map((item, i) => {
         if (item.kind !== "block" || !boxes[i]) return null;
         const top = boxes[i].top * scale;
@@ -178,6 +230,14 @@ function PageSheet({
   );
 }
 
+/** 這一頁真的會轉出來的內容(沒勾的段落不算,不能從背面透出來) */
+function liveHtml(page: PreviewPage): string {
+  return page.items
+    .filter((item) => item.kind === "title" || item.selected)
+    .map((item) => item.html)
+    .join("");
+}
+
 export default function ExportPreview({
   pages,
   layout,
@@ -190,9 +250,10 @@ export default function ExportPreview({
   onRemoveCut,
   overLabel,
   palette,
+  paper,
   signature,
   pageNumbers,
-}: Omit<SheetProps, "page" | "scale" | "number" | "total"> & {
+}: Omit<SheetProps, "page" | "backHtml" | "scale" | "number" | "total"> & {
   pages: PreviewPage[];
   onRemoveCut: (index: number) => void;
   /** 某一張超過單張上限時,標題列上的說明 */
@@ -247,6 +308,8 @@ export default function ExportPreview({
               number={firstNumbers[index]}
               total={total}
               palette={palette}
+              paper={paper}
+              backHtml={paper === "ghost" ? liveHtml(pages[backPage(index, pages.length)]) : null}
               signature={signature}
               pageNumbers={pageNumbers}
               layout={layout}
