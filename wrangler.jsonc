@@ -12,5 +12,8 @@
     "directory": "./out",
     // 找不到對應檔案時回最近的 404.html(next 匯出時會產生 out/404.html)
     "not_found_handling": "404-page"
-  }
+  },
+  // main 以外的分支由 Cloudflare 跑 `wrangler preview` 做預覽站,少了這個區塊會直接失敗。
+  // 空的就好:資產與相容日期沿用上面的設定。
+  "previews": {}
 }

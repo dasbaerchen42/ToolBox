@@ -39,6 +39,9 @@ export type EditorViewMode = "edit" | "preview" | "split";
  */
 export type ExportPages = "auto" | "manual" | "1:1" | "4:5" | "3:4" | "9:16";
 
+/** 圖片的紙質背景:無、粗糙紙紋、紙紋再加上背面的字微微透過來(見 lib/export-paper) */
+export type ExportPaper = "none" | "grain" | "ghost";
+
 export type EditorPreferences = {
   fontSize: number;
   lineHeight: number;
@@ -56,6 +59,8 @@ export type EditorPreferences = {
   /** 自選配色的底色與字色 */
   exportCustomBg: string;
   exportCustomInk: string;
+  /** 紙質背景 */
+  exportPaper: ExportPaper;
   /** 每張右下角標「1/5」 */
   exportPageNumbers: boolean;
   /** 轉圖時要遮起來的字(逗號、頓號或換行隔開),見 lib/export-mask */
@@ -88,6 +93,7 @@ export const defaultPreferences: EditorPreferences = {
   exportPalette: "site",
   exportCustomBg: "#fdf6ec",
   exportCustomInk: "#4a3a32",
+  exportPaper: "none",
   exportPageNumbers: false,
   exportSignature: "",
   exportMasks: "",

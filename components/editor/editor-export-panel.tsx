@@ -43,6 +43,7 @@ import {
   paginateOf,
   type ExportMargin,
 } from "@/lib/export-layout";
+import { EXPORT_PAPERS } from "@/lib/export-paper";
 import ExportPreview, { type PreviewPage, type SheetItem } from "./export-preview";
 
 type EditorExportPanelProps = {
@@ -415,14 +416,15 @@ export default function EditorExportPanel({
       return;
     }
 
+    const format = picked[0].blob.type === "image/jpeg" ? "JPG" : "PNG";
     setBusy(true);
     try {
       if (picked.length === 1) {
         downloadBlob(picked[0]);
-        setStatus(`已下載 1 張 PNG。`);
+        setStatus(`已下載 1 張 ${format}。`);
       } else if (mode === "each") {
         await downloadEach(picked);
-        setStatus(`已逐張下載 ${picked.length} 張 PNG。`);
+        setStatus(`已逐張下載 ${picked.length} 張 ${format}。`);
       } else {
         downloadBlob(await zipImages(picked, title));
         setStatus(`已打包 ${picked.length} 張成 zip。`);
@@ -483,6 +485,7 @@ export default function EditorExportPanel({
     `留白${EXPORT_MARGINS[preferences.exportMargin]?.label ?? "一般"}`,
     fontLabel,
     preferences.exportPalette === "custom" ? "自選配色" : null,
+    preferences.exportPaper !== "none" ? EXPORT_PAPERS.find((option) => option.value === preferences.exportPaper)?.label : null,
     masks.length > 0 ? `遮罩 ${masks.length} 個詞` : null,
   ]
     .filter(Boolean)
@@ -619,6 +622,16 @@ export default function EditorExportPanel({
               )}
             </Row>
 
+            <Row label="紙質" theme={theme}>
+              <Choices
+                label="紙質"
+                value={preferences.exportPaper}
+                options={EXPORT_PAPERS}
+                onChange={(exportPaper) => updatePreference({ exportPaper })}
+                theme={theme}
+              />
+            </Row>
+
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
               {check("含標題", preferences.exportImageTitle, (exportImageTitle) => updatePreference({ exportImageTitle }))}
               {check("頁碼", preferences.exportPageNumbers, (exportPageNumbers) => updatePreference({ exportPageNumbers }))}
@@ -737,6 +750,7 @@ export default function EditorExportPanel({
               fontFamily={preferences.fontFamily}
               cutting={isManual}
               palette={exportPalette(preferences)}
+              paper={preferences.exportPaper}
               signature={preferences.exportSignature.trim()}
               pageNumbers={preferences.exportPageNumbers}
               theme={theme}
