@@ -13,7 +13,7 @@ export const EXPORT_PAPERS: { value: ExportPaper; label: string }[] = [
 ];
 
 /** 背面的字透過來的濃度 */
-export const GHOST_OPACITY = 0.1;
+export const GHOST_OPACITY = 0.06;
 /** 背面的字暈開的程度(CSS px,預覽用;轉圖用縮小再放大做出差不多的效果) */
 export const GHOST_BLUR = 1.6;
 /** 轉圖時背面那一層縮成幾分之一再放大 */
@@ -113,9 +113,6 @@ export function paperRelief(size: number, seed = 42): Float32Array {
   return relief;
 }
 
-/** 紙紋的濃淡只分這麼細一階(0–255):肉眼看不出差別,PNG 會小三成 */
-const TONE_STEP = 4;
-
 let tileCache: HTMLCanvasElement | null = null;
 
 /** 紙紋做成一塊可以重複鋪的透明圖:亮的地方疊白、暗的地方疊黑,深色淺色的紙都能用 */
@@ -129,7 +126,7 @@ function paperTile(): HTMLCanvasElement {
   const image = ctx.createImageData(PAPER_TILE, PAPER_TILE);
   paperRelief(PAPER_TILE).forEach((value, i) => {
     const tone = value > 0 ? 255 : 0;
-    image.data.set([tone, tone, tone, Math.round((Math.abs(value) * 255) / TONE_STEP) * TONE_STEP], i * 4);
+    image.data.set([tone, tone, tone, Math.round(Math.abs(value) * 255)], i * 4);
   });
   ctx.putImageData(image, 0, 0);
   tileCache = canvas;

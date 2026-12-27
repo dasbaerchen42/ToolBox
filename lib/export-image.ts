@@ -76,15 +76,24 @@ function readThemeColor(name: string, fallback: string): string {
 }
 
 /**
- * 一律 PNG。實測過 JPG(品質 0.92):純色底的文字圖 JPG 反而比 PNG 大三成,
- * 字邊還會糊,所以不提供。
+ * 純色底存 PNG:實測 JPG(品質 0.92)反而比 PNG 大三成,字邊還會糊。
+ * 有紙紋時剛好相反:滿版的細紋 PNG 壓不動(3:4 一張 2.5 MB、長圖 11 MB),
+ * JPG 0.9 只要四分之一左右,所以選了紙質就存 JPG。
  */
-function toBlob(canvas: HTMLCanvasElement): Promise<Blob> {
+type ImageFormat = { type: string; extension: string; quality?: number };
+const PNG: ImageFormat = { type: "image/png", extension: "png" };
+const JPG: ImageFormat = { type: "image/jpeg", extension: "jpg", quality: 0.9 };
+
+function toBlob(canvas: HTMLCanvasElement, format: ImageFormat): Promise<Blob> {
   return new Promise((resolve, reject) => {
-    canvas.toBlob((blob) => {
-      if (blob) resolve(blob);
-      else reject(new Error("無法產生圖片檔"));
-    }, "image/png");
+    canvas.toBlob(
+      (blob) => {
+        if (blob) resolve(blob);
+        else reject(new Error("無法產生圖片檔"));
+      },
+      format.type,
+      format.quality
+    );
   });
 }
 
@@ -324,7 +333,7 @@ export async function measureExport({
 }
 
 /**
- * 把內容畫成 PNG。
+ * 把內容畫成圖片檔(PNG;選了紙質是 JPG)。
  *
  * 刻意不截畫面上那塊預覽區:預覽會跟著視窗寬度變,手機永遠截不出 1080 寬的圖。
  * 這裡另外在畫面外組一個固定寬度的節點來截,輸出結果跟裝置無關。
@@ -347,6 +356,7 @@ export async function exportContentToImages({
 
   // 紙質背景:先截成透明底,背面的字、底色、紙紋再用 canvas 疊(lib/export-paper)
   const paper = preferences.exportPaper ?? "none";
+  const format = paper === "none" ? PNG : JPG;
   if (paper !== "none") page.style.background = "transparent";
 
   /**
@@ -395,7 +405,7 @@ export async function exportContentToImages({
       footer?.set(1, 1);
       const canvas = await capture(0, null);
       if (paper !== "none") applyPaper(canvas, background, layout, null);
-      return [{ name: `${sanitizeFileName(fileTitle)}.png`, blob: await toBlob(canvas) }];
+      return [{ name: `${sanitizeFileName(fileTitle)}.${format.extension}`, blob: await toBlob(canvas, format) }];
     }
 
     const ranges = pageRanges(els.length, paginate === "manual" ? (cuts ?? new Set<number>()) : autoCuts(boxes, maxHeight));
@@ -431,7 +441,7 @@ export async function exportContentToImages({
       return slice ? capture(...slice) : capture(0, null);
     };
     const finish = async (canvas: HTMLCanvasElement) => {
-      images.push({ name: "", blob: await toBlob(canvas) });
+      images.push({ name: "", blob: await toBlob(canvas, format) });
       // 手機的 canvas 記憶體很小,用完馬上還
       canvas.width = 0;
       onProgress?.(images.length, total);
@@ -464,7 +474,7 @@ export async function exportContentToImages({
       ...image,
       name: `${sanitizeFileName(fileTitle)}${
         images.length > 1 ? `-${String(index + 1).padStart(2, "0")}` : ""
-      }.png`,
+      }.${format.extension}`,
     }));
   } finally {
     stage.remove();

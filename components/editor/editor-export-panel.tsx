@@ -416,14 +416,15 @@ export default function EditorExportPanel({
       return;
     }
 
+    const format = picked[0].blob.type === "image/jpeg" ? "JPG" : "PNG";
     setBusy(true);
     try {
       if (picked.length === 1) {
         downloadBlob(picked[0]);
-        setStatus(`已下載 1 張 PNG。`);
+        setStatus(`已下載 1 張 ${format}。`);
       } else if (mode === "each") {
         await downloadEach(picked);
-        setStatus(`已逐張下載 ${picked.length} 張 PNG。`);
+        setStatus(`已逐張下載 ${picked.length} 張 ${format}。`);
       } else {
         downloadBlob(await zipImages(picked, title));
         setStatus(`已打包 ${picked.length} 張成 zip。`);
